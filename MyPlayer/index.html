@@ -1,300 +1,109 @@
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>YouTube Wrapper for FiveM</title>
-
     <style>
-        html,
-        body {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            background: #000;
-        }
-
-        #player {
-            position: fixed;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-        }
-
-        iframe {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            border: 0;
-            pointer-events: none;
-        }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: black; }
+        #player, iframe { width: 100%; height: 100%; pointer-events: none; border: none; }
     </style>
 </head>
-
 <body>
+    <div id="player"></div>
 
-<div id="player"></div>
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const videoId = urlParams.get('v');
 
-<script>
-    const urlParams = new URLSearchParams(window.location.search);
-    const videoId = urlParams.get("v");
+        if (videoId) {
+            const tag = document.createElement('script');
+            tag.src = "https://www.youtube.com/iframe_api";
+            const firstScriptTag = document.getElementsByTagName('script')[0];
+            firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
-    if (!videoId) {
-        console.error("No YouTube video ID provided.");
-    } else {
-
-        // Load official YouTube IFrame API
-        const tag = document.createElement("script");
-        tag.src = "https://www.youtube.com/iframe_api";
-
-        const firstScriptTag =
-            document.getElementsByTagName("script")[0];
-
-        firstScriptTag.parentNode.insertBefore(
-            tag,
-            firstScriptTag
-        );
-
-        let player = null;
-
-        // --------------------------------------------------
-        // YouTube API Ready
-        // --------------------------------------------------
-
-        window.onYouTubeIframeAPIReady = function () {
-
-            player = new YT.Player("player", {
-
-                videoId: videoId,
-
-                playerVars: {
-
-                    // Playback
-                    autoplay: 1,
-                    mute: 1,
-                    loop: 1,
-
-                    // UI
-                    controls: 0,
-                    disablekb: 1,
-                    fs: 0,
-
-                    // Related videos
-                    rel: 0,
-
-                    // Captions
-                    cc_load_policy: 0,
-
-                    // Language
-                    hl: "en",
-
-                    // Required for loop
-                    playlist: videoId,
-
-                    // JS API
-                    enablejsapi: 1,
-
-                    // Try to minimize YouTube branding
-                    modestbranding: 1,
-
-                    // Disable annotations
-                    iv_load_policy: 3
-                },
-
-                events: {
-
-                    // --------------------------------------------------
-                    // Player Ready
-                    // --------------------------------------------------
-
-                    onReady: function (event) {
-
-                        const p = event.target;
-
-                        // Disable captions
-                        try {
-                            p.unloadModule("captions");
-                        } catch (e) {}
-
-                        // Request highest available quality
-                        setHighestQuality(p);
-
-                        // Start playback
-                        p.playVideo();
+            let player;
+            window.onYouTubeIframeAPIReady = function() {
+                player = new YT.Player('player', {
+                    videoId: videoId,
+                    host: 'https://www.youtube.com',
+                    playerVars: { 
+                        'autoplay': 1, 
+                        'controls': 0, 
+                        'mute': 1, 
+                        'loop': 1, 
+                        'playlist': videoId,
+                        'disablekb': 1,
+                        'enablejsapi': 1,
+                        'rel': 0,
+                        'showinfo': 0,
+                        'cc_load_policy': 0,    // إيقاف الترجمة التلقائية
+                        'cc_lang_pref': 'none', // منع اختيار لغة الترجمة
+                        'iv_load_policy': 3,    // إخفاء البطاقات والملاحظات
+                        'playsinline': 1,
+                        'modestbranding': 1,
+                        'origin': window.location.origin
                     },
+                    events: {
+                        'onReady': function(event) {
+                            // إغلاق موديل الترجمة فوراً
+                            try {
+                                if (player && typeof player.unloadModule === 'function') {
+                                    player.unloadModule('captions');
+                                    player.unloadModule('cc');
+                                }
+                            } catch (_) {}
 
-                    // --------------------------------------------------
-                    // Player State
-                    // --------------------------------------------------
-
-                    onStateChange: function (event) {
-
-                        // Video ended
-                        if (
-                            event.data ===
-                            YT.PlayerState.ENDED
-                        ) {
-                            event.target.seekTo(0, true);
                             event.target.playVideo();
-                        }
+                            
+                            // استقبال الأوامر من اللودينج سكرين (الصوت، التشغيل، التقديم والترجيع)
+                            window.addEventListener('message', function(e) {
+                                if (e.data && e.data.action) {
+                                    if (e.data.action === 'setVolume') {
+                                        const volume = Number(e.data.value);
+                                        player.setVolume(volume);
+                                        if (volume === 0) {
+                                            player.mute();
+                                        } else {
+                                            player.unMute();
+                                        }
+                                    } else if (e.data.action === 'playVideo') {
+                                        player.playVideo();
+                                    } else if (e.data.action === 'pauseVideo') {
+                                        player.pauseVideo();
+                                    } else if (e.data.action === 'seekTo') {
+                                        const sec = Number(e.data.value);
+                                        if (!isNaN(sec)) {
+                                            player.seekTo(sec, true);
+                                        }
+                                    }
+                                }
+                            });
 
-                        // Whenever playback starts,
-                        // request highest quality again.
-                        if (
-                            event.data ===
-                            YT.PlayerState.PLAYING
-                        ) {
-                            setHighestQuality(event.target);
-                        }
-                    },
-
-                    onPlaybackQualityChange: function () {
-
-                        // YouTube may automatically downgrade
-                        // quality depending on bandwidth.
-                        // Request highest quality again.
-                        if (player) {
-                            setHighestQuality(player);
+                            // إرسال الوقت والمدة إلى اللودينج سكرين لتحديث شريط الوقت
+                            setInterval(function() {
+                                try {
+                                    if (player && typeof player.getCurrentTime === 'function' && typeof player.getDuration === 'function') {
+                                        const cur = player.getCurrentTime() || 0;
+                                        const dur = player.getDuration() || 0;
+                                        window.parent.postMessage({
+                                            action: 'ytTimeUpdate',
+                                            currentTime: cur,
+                                            duration: dur
+                                        }, '*');
+                                    }
+                                } catch (_) {}
+                            }, 250);
+                        },
+                        'onStateChange': function(event) {
+                            if (event.data === YT.PlayerState.ENDED) {
+                                player.playVideo();
+                            }
                         }
                     }
-                }
-            });
-        };
-
-
-        // --------------------------------------------------
-        // Highest Available Quality
-        // --------------------------------------------------
-
-        function setHighestQuality(p) {
-
-            if (!p) return;
-
-            const qualities = [
-                "hd2160",
-                "hd1440",
-                "hd1080",
-                "hd720",
-                "large",
-                "medium",
-                "small"
-            ];
-
-            for (const quality of qualities) {
-
-                try {
-                    p.setPlaybackQuality(quality);
-
-                    // If YouTube accepts the quality,
-                    // stop trying lower qualities.
-                    break;
-
-                } catch (e) {}
-            }
+                });
+            };
         }
-
-
-        // --------------------------------------------------
-        // Messages from FiveM / Loading Screen
-        // --------------------------------------------------
-
-        window.addEventListener("message", function (event) {
-
-            if (!event.data || !event.data.action) {
-                return;
-            }
-
-            if (!player) {
-                return;
-            }
-
-            switch (event.data.action) {
-
-                // ------------------------------
-                // Volume
-                // ------------------------------
-
-                case "setVolume": {
-
-                    let volume =
-                        Number(event.data.value);
-
-                    if (isNaN(volume)) {
-                        return;
-                    }
-
-                    volume =
-                        Math.max(
-                            0,
-                            Math.min(100, volume)
-                        );
-
-                    player.setVolume(volume);
-
-                    if (volume <= 0) {
-                        player.mute();
-                    } else {
-                        player.unMute();
-                    }
-
-                    break;
-                }
-
-
-                // ------------------------------
-                // Play
-                // ------------------------------
-
-                case "playVideo":
-
-                    player.playVideo();
-
-                    break;
-
-
-                // ------------------------------
-                // Pause
-                // ------------------------------
-
-                case "pauseVideo":
-
-                    player.pauseVideo();
-
-                    break;
-
-
-                // ------------------------------
-                // Restart
-                // ------------------------------
-
-                case "restartVideo":
-
-                    player.seekTo(0, true);
-                    player.playVideo();
-
-                    break;
-
-
-                // ------------------------------
-                // Stop
-                // ------------------------------
-
-                case "stopVideo":
-
-                    player.stopVideo();
-
-                    break;
-            }
-        });
-    }
-</script>
-
+    </script>
 </body>
 </html>
-```
